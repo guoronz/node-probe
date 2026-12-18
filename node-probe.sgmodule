@@ -1,9 +1,9 @@
 #!name=节点探活 node-probe
 #!desc=每10分钟经自建节点测校验地址、DIRECT测对照，连续失败上报自备触发服务复核换端口。Mac/iPhone的Pipe与Surge均可装；所有网络可触发，计数按网络分开。关掉即停。
 #!category=Network Tools
-#!arguments=trigger_key:,device_name:,nodes:,endpoint:,threshold:3
-#!arguments-desc=trigger_key: 触发端点密钥（必填，只存本地）。device_name: 设备名如mac/iphone。nodes: 要探活的节点名，多个用|分隔，须与配置里节点名完全一致。endpoint: 触发服务完整URL。threshold: 同一网络连续失败几次触发，默认3。
+#!arguments=auth_code:,device_name:,nodes:,endpoint:,threshold:3
+#!arguments-desc=auth_code: 触发端点密钥（必填，只存本地）。device_name: 设备名如mac/iphone。nodes: 要探活的节点名，多个用|分隔，须与配置里节点名完全一致。endpoint: 触发服务完整URL。threshold: 同一网络连续失败几次触发，默认3。
 
 [Script]
-node-probe = type=cron, cronexp="*/10 * * * *", script-path=https://raw.githubusercontent.com/guoronz/node-probe/main/node-probe.js, script-update-interval=3600, timeout=60, argument="key={{{trigger_key}}}&device_name={{{device_name}}}&nodes={{{nodes}}}&endpoint={{{endpoint}}}&threshold={{{threshold}}}"
+node-probe = type=cron, cronexp="*/10 * * * *", script-path=https://raw.githubusercontent.com/guoronz/node-probe/main/node-probe.js, script-update-interval=3600, timeout=60, argument="key={{{auth_code}}}&device_name={{{device_name}}}&nodes={{{nodes}}}&endpoint={{{endpoint}}}&threshold={{{threshold}}}"
 node-probe-net = type=event, event-name=network-changed, script-path=https://raw.githubusercontent.com/guoronz/node-probe/main/node-probe.js, script-update-interval=3600, timeout=10, argument="clear=1"

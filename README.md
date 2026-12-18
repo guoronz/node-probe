@@ -26,7 +26,7 @@ Pipe / Surge 里以链接添加模块，导入时填参数（只保存在本机 
 
 | 参数 | 说明 |
 | --- | --- |
-| `trigger_key` | 触发端点密钥，必填 |
+| `auth_code` | 触发端点密钥，必填 |
 | `device_name` | 设备名，如 `mac`、`iphone`，服务器靠它区分上报来源 |
 | `nodes` | 要探活的节点名，多个用 `\|` 分隔，须与配置里节点名完全一致 |
 | `endpoint` | 触发服务完整 URL，如 `https://example.com/node-trigger/report` |
@@ -36,6 +36,6 @@ Pipe / Surge 里以链接添加模块，导入时填参数（只保存在本机 
 
 ## 服务器端需自备
 
-本仓库只有本地探活模块。触发服务要自己部署：接收 POST JSON 报告，校验 HMAC-SHA256 签名（签名串为 `ts.nonce.body`，密钥与模块参数 `trigger_key` 一致，签名在请求头 `X-NP-Sig`），做时间窗与 nonce 防重放、限流、审计，再按上面的护栏判定是否换端口并更新订阅。建议先 dry-run（只记录判定、不真换端口）观察数轮无误判，再启用自动换端口。
+本仓库只有本地探活模块。触发服务要自己部署：接收 POST JSON 报告，校验 HMAC-SHA256 签名（签名串为 `ts.nonce.body`，密钥与模块参数 `auth_code` 一致，签名在请求头 `X-NP-Sig`），做时间窗与 nonce 防重放、限流、审计，再按上面的护栏判定是否换端口并更新订阅。建议先 dry-run（只记录判定、不真换端口）观察数轮无误判，再启用自动换端口。
 
 报告字段：`action`（report/trigger）、`device`、`platform`、`network_type`、`network_fp`、`control_ok`、`round_valid`、`any_success`、`all_fail`、`results`（逐节点结果）、`fails`（连续失败计数）、`triggered`、`event_ids`（多终端幂等键）。
