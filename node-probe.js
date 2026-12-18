@@ -3,14 +3,14 @@
 // DIRECT 请求作对照排除本地断网。连续失败计数存 $persistentStore；
 // 每次运行向自备的触发端点发一份 HMAC 签名报告，某节点连续失败
 // 达阈值时同报 action=trigger，由服务器侧复核判定是否换端口。
-// 节点名单、端点、密钥、设备名、阈值全部经模块参数传入，
+// 节点名单、端点、密钥、阈值全部经模块参数传入，设备由系统自动识别，
 // 脚本本身不含任何个人信息与凭证。
 (function () {
   var CHECK_URL = "https://www.gstatic.com/generate_204";
   var CONTROL_URLS = ["https://www.baidu.com/", "https://captive.apple.com/"];
   var STORE_KEY = "node-probe-state-v1";
 
-  // ---- argument: key=...&endpoint=...&nodes=A|B|C&device_name=...&threshold=3 ----
+  // ---- argument: key=...&endpoint=...&nodes=A|B|C&threshold=3 ----
   var arg = {};
   String(typeof $argument !== "undefined" ? $argument : "")
     .split("&")
@@ -30,7 +30,10 @@
   var THRESHOLD = parseInt(arg.threshold || "3", 10) || 3;
   var PLATFORM = (typeof $environment !== "undefined" && $environment &&
                   $environment.system) || "unknown";
-  var DEVICE = arg.device_name || PLATFORM;
+  // 设备自动识别：配置同步参数时不会串名
+  var DEVICE = PLATFORM === "macOS" ? "mac"
+    : PLATFORM === "iOS" ? "iphone"
+    : String(PLATFORM).toLowerCase();
   // network-changed 事件：计数按网络指纹分开存，换网不混数，无需清零
   if (arg.clear === "1") {
     console.log("[node-probe] network changed (counts are per-network)");
