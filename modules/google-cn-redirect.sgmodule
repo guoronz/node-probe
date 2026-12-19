@@ -1,0 +1,9 @@
+#!name=谷歌中国重定向（自用）
+#!desc=将 google.cn 的请求重定向到 google.com，自有托管，内容固定不自动变更
+#!author=guoronz
+
+[URL Rewrite]
+^https?://(www.)?(g|google)\.cn https://www.google.com 307
+
+[MITM]
+hostname = %APPEND% g.cn,www.g.cn,google.cn,www.google.cn
