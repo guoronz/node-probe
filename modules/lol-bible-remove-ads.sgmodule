@@ -1,8 +1,12 @@
 #!name=掌上英雄联盟去广告
-#!desc=移除开屏广告、弹窗推广、搜索热搜、搜索热榜、底栏推广图标。（2026-12-10 更新）（2026-12-17 21:33 更新）
+#!desc=移除开屏广告、弹窗推广、搜索热搜、搜索热榜、底栏推广图标。（2026-12-17 上游版；2026-12-20 自家补拦 platflashbox/platbanner/floatbox 与腾讯广告 SDK mdt.qq.com）
 #!icon=https://cdn.jsdelivr.net/gh/luestr/IconResource@main/App_icon/120px/LOL_Bible.png
 #!category=去广告净化
 #!date=2026-12-17 21:33
+
+[Rule]
+# 自家补拦（2026-12-20 实测）：腾讯广告 SDK 开屏下发通道
+DOMAIN-SUFFIX,mdt.qq.com,REJECT-NO-DROP
 
 [Map Local]
 (?i)^https:\/\/mlol\.qt\.qq\.com\/go\/recommend\/platstrongshell\? data-type=text data="{}" status-code=200 header="Content-Type:application/json"
@@ -11,6 +15,10 @@
 (?i)^https:\/\/mlol\.qt\.qq\.com\/go\/customize_search\/article_rank_tab\? data-type=text data="{}" status-code=200 header="Content-Type:application/json"
 (?i)^https:\/\/mlol\.qt\.qq\.com\/go\/customize_search\/article_rank\? data-type=text data="{}" status-code=200 header="Content-Type:application/json"
 (?i)^https:\/\/mlol\.qt\.qq\.com\/go\/zone\/bottomtab_tip\? data-type=text data="{}" status-code=200 header="Content-Type:application/json"
+
+(?i)^https:\/\/mlol\.qt\.qq\.com\/go\/recommend\/platflashbox\? data-type=text data="{}" status-code=200 header="Content-Type:application/json"
+(?i)^https:\/\/mlol\.qt\.qq\.com\/go\/recommend\/platbanner\? data-type=text data="{}" status-code=200 header="Content-Type:application/json"
+(?i)^https:\/\/mlol\.qt\.qq\.com\/go\/recommend\/floatbox\? data-type=text data="{}" status-code=200 header="Content-Type:application/json"
 
 [MITM]
 hostname = %APPEND% mlol.qt.qq.com
