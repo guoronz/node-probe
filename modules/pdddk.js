@@ -386,6 +386,12 @@ async function pddRandomGate(st) {
     }
     const now = new Date();
     const nowMin = now.getHours() * 60 + now.getMinutes();
+    // 保护：不在整 10 分钟点（容差 2 分钟）醒来，说明还是旧固定定时或手动触发，
+    // 直接执行，避免抽了未来目标时间却没有后续唤醒而漏打。
+    if (nowMin % PDD_RANDOM_SLOT > 2) {
+        pddLog("非随机窗口唤醒（" + pddFmtMinutes(nowMin) + "），直接执行");
+        return true;
+    }
     if (st.randomDate !== today) {
         const firstSlot = Math.max(PDD_RANDOM_START, Math.ceil(nowMin / PDD_RANDOM_SLOT) * PDD_RANDOM_SLOT);
         let target;
