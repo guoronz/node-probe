@@ -1,0 +1,12 @@
+#!name=临时抓包-a.jiejing.fun（自用）
+
+#!category=网络增强
+
+#!desc=临时抓包用：只把 a.jiejing.fun 追加进 MITM 解密名单，看实况捷径解析接口。无脚本、无规则、无重写；抓完关掉或删除本模块
+
+#!author=guoronz
+
+
+[MITM]
+
+hostname = %APPEND% a.jiejing.fun
