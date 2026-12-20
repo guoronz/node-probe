@@ -86,6 +86,7 @@ const PDD_NOTIFY = pddFlag("notify", true);
 const PDD_SKIP_DRAW = pddFlag("skip_draw", true);
 const PDD_DRY_RUN = pddFlag("dry_run", false);
 const PDD_CAPTURE = pddFlag("cookie_enabled", true);
+const PDD_RANDOM = pddFlag("random", false); // 本地改动：随机打卡开关，模块参数 random 传入
 
 function pddHeader(headers, name) {
     const keys = Object.keys(headers || {});
@@ -355,8 +356,68 @@ function pddSummary(info) {
     return parts.join("\n");
 }
 
+
+// ── 本地改动（2026-12-20，成哥批准）：08:00–10:00 随机打卡 ──
+// 模块 cron 改为窗口内每 10 分钟醒一次（*/10 8-9 * * *）。
+// 每天第一次醒来随机抽一个目标时刻（10 分钟粒度），没到点静默退出；
+// 到点后再随机等 0–50 秒才发请求。成功/抽奖日/演练/未知状态当天只处理一次，
+// 失败最多重试 3 次。random 参数关闭时完全走原版逻辑。
+const PDD_RANDOM_START = 8 * 60;   // 08:00
+const PDD_RANDOM_END = 10 * 60;    // 10:00（不含，最后一个目标 09:50）
+const PDD_RANDOM_SLOT = 10;        // 分钟粒度，与 cron 步进一致
+const PDD_MAX_ATTEMPTS = 3;
+
+function pddFmtMinutes(m) {
+    const hh = String(Math.floor(m / 60)).padStart(2, "0");
+    const mm = String(m % 60).padStart(2, "0");
+    return hh + ":" + mm;
+}
+
+async function pddRandomGate(st) {
+    if (!PDD_RANDOM) return true;
+    const today = pddToday();
+    if (st.lastRunDate === today && ["signed", "draw", "dry", "unknown"].indexOf(st.lastResult) >= 0) {
+        pddLog("今日已处理（" + st.lastResult + "），静默跳过");
+        return false;
+    }
+    if (st.attemptDate === today && (st.attempts || 0) >= PDD_MAX_ATTEMPTS) {
+        pddLog("今日已尝试 " + st.attempts + " 次，静默跳过");
+        return false;
+    }
+    const now = new Date();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    if (st.randomDate !== today) {
+        const firstSlot = Math.max(PDD_RANDOM_START, Math.ceil(nowMin / PDD_RANDOM_SLOT) * PDD_RANDOM_SLOT);
+        let target;
+        if (firstSlot >= PDD_RANDOM_END) {
+            target = nowMin; // 已过窗口（如手动触发），立即执行
+        } else {
+            const slots = Math.floor((PDD_RANDOM_END - firstSlot) / PDD_RANDOM_SLOT);
+            target = firstSlot + Math.floor(Math.random() * slots) * PDD_RANDOM_SLOT;
+        }
+        st.randomDate = today;
+        st.randomTarget = target;
+        pddSave(st);
+        pddLog("今日随机打卡时间：" + pddFmtMinutes(target));
+    }
+    if (nowMin < st.randomTarget) {
+        pddLog("未到随机打卡时间 " + pddFmtMinutes(st.randomTarget) + "，静默退出");
+        return false;
+    }
+    st.attempts = (st.attemptDate === today ? (st.attempts || 0) : 0) + 1;
+    st.attemptDate = today;
+    pddSave(st);
+    const jitterSec = Math.floor(Math.random() * 51);
+    if (jitterSec > 0) {
+        pddLog("随机等待 " + jitterSec + " 秒后打卡（今日第 " + st.attempts + " 次尝试）");
+        await pddSleep(jitterSec * 1000);
+    }
+    return true;
+}
+
 async function pddCron() {
     const st = pddLoad();
+    if (!(await pddRandomGate(st))) return;
     if (!st.token && !st.uid) {
         pddNotify("未获取到 CK", "请先打开拼多多 → 百亿补贴会员页（打卡页）一次，自动获取登录凭证");
         return;
