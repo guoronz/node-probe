@@ -1,4 +1,5 @@
 #!name=谷歌中国重定向（自用）
+#!category=网络增强
 #!desc=将 google.cn 的请求重定向到 google.com，自有托管，内容固定不自动变更
 #!author=guoronz
 
