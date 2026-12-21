@@ -86,7 +86,7 @@ const PDD_NOTIFY = pddFlag("notify", true);
 const PDD_SKIP_DRAW = pddFlag("skip_draw", true);
 const PDD_DRY_RUN = pddFlag("dry_run", false);
 const PDD_CAPTURE = pddFlag("cookie_enabled", true);
-const PDD_RANDOM = pddFlag("random", false); // 本地改动：随机打卡开关，模块参数 random 传入
+const PDD_RANDOM = pddFlag("random", true); // 本地改动：随机打卡开关，默认开启（与模块默认一致；Pipe 等客户端不传 argument 时也不能退化成每 10 分钟直打）
 
 function pddHeader(headers, name) {
     const keys = Object.keys(headers || {});
@@ -109,6 +109,72 @@ function pddLoad() {
 
 function pddSave(state) {
     $prefs.setValueForKey(JSON.stringify(state), PDD_STATE_KEY);
+}
+
+// ── 本地改动（2026-12-21）：判重/通知标记单独存一个 key ──
+// 与 CK 状态分开，抓 CK 钩子整包覆盖状态时冲不掉判重标记。
+const PDD_GUARD_KEY = "pdd_guard_v1";
+
+function pddLoadGuard(st) {
+    let guard = {};
+    try {
+        const raw = $prefs.valueForKey(PDD_GUARD_KEY);
+        const obj = JSON.parse(raw || "{}");
+        if (obj && typeof obj === "object") guard = obj;
+    } catch (e) {
+        guard = {};
+    }
+    // 旧版字段迁移（判重/随机/尝试次数原先存在 CK 状态包里）
+    if (!guard.date && st && st.lastRunDate) {
+        guard.date = st.lastRunDate;
+        guard.done = st.lastResult || "";
+    }
+    if (!guard.randomDate && st && st.randomDate) {
+        guard.randomDate = st.randomDate;
+        guard.randomTarget = st.randomTarget;
+    }
+    if (!guard.attemptDate && st && st.attemptDate) {
+        guard.attemptDate = st.attemptDate;
+        guard.attempts = st.attempts || 0;
+    }
+    if (!guard.notified || typeof guard.notified !== "object") guard.notified = {};
+    return guard;
+}
+
+function pddSaveGuard(guard) {
+    $prefs.setValueForKey(JSON.stringify(guard), PDD_GUARD_KEY);
+}
+
+// 先落盘标记、再发通知：同一类通知当天只发一次
+function pddNotifyOnce(guard, kind, title, body) {
+    const today = pddToday();
+    if (guard.notified[kind] === today) {
+        pddLog("今日已通知过（" + kind + "），静默跳过通知");
+        return false;
+    }
+    guard.notified[kind] = today;
+    pddSaveGuard(guard);
+    pddNotify(title, body);
+    return true;
+}
+
+// 失败通知：随机模式下只在最后一次尝试时发；固定时间模式立即发（当天一次）
+function pddNotifyFailure(guard, title, body) {
+    if (PDD_RANDOM && (guard.attempts || 0) < PDD_MAX_ATTEMPTS) {
+        pddLog("失败待重试（今日第 " + (guard.attempts || 0) + " 次），暂不通知：" + title);
+        return;
+    }
+    pddNotifyOnce(guard, "fail", title, body);
+}
+
+// 标记今日已处理（落盘在先），之后所有唤醒一律静默
+function pddMarkDone(st, guard, result) {
+    guard.date = pddToday();
+    guard.done = result;
+    pddSaveGuard(guard);
+    st.lastRunDate = guard.date;
+    st.lastResult = result;
+    pddSave(st);
 }
 
 function pddNotify(title, body) {
@@ -361,7 +427,7 @@ function pddSummary(info) {
 // 模块 cron 改为窗口内每 10 分钟醒一次（*/10 8-9 * * *）。
 // 每天第一次醒来随机抽一个目标时刻（10 分钟粒度），没到点静默退出；
 // 到点后再随机等 0–50 秒才发请求。成功/抽奖日/演练/未知状态当天只处理一次，
-// 失败最多重试 3 次。random 参数关闭时完全走原版逻辑。
+// 失败最多重试 3 次，只在最后一次通知。2026-12-21 修重复通知：判重最优先、random 默认开启、标记单独落盘。
 const PDD_RANDOM_START = 8 * 60;   // 08:00
 const PDD_RANDOM_END = 10 * 60;    // 10:00（不含，最后一个目标 09:50）
 const PDD_RANDOM_SLOT = 10;        // 分钟粒度，与 cron 步进一致
@@ -373,16 +439,22 @@ function pddFmtMinutes(m) {
     return hh + ":" + mm;
 }
 
-async function pddRandomGate(st) {
-    if (!PDD_RANDOM) return true;
+async function pddRandomGate(st, guard) {
     const today = pddToday();
-    if (st.lastRunDate === today && ["signed", "draw", "dry", "unknown"].indexOf(st.lastResult) >= 0) {
-        pddLog("今日已处理（" + st.lastResult + "），静默跳过");
+    // 判重最优先：不管 random 开关、参数有没有传进来，当天已处理一律静默
+    if (guard.date === today && guard.done) {
+        pddLog("今日已处理（" + guard.done + "），静默跳过");
         return false;
     }
-    if (st.attemptDate === today && (st.attempts || 0) >= PDD_MAX_ATTEMPTS) {
-        pddLog("今日已尝试 " + st.attempts + " 次，静默跳过");
+    if (guard.attemptDate === today && (guard.attempts || 0) >= PDD_MAX_ATTEMPTS) {
+        pddLog("今日已尝试 " + guard.attempts + " 次，静默跳过");
         return false;
+    }
+    if (!PDD_RANDOM) {
+        guard.attempts = (guard.attemptDate === today ? (guard.attempts || 0) : 0) + 1;
+        guard.attemptDate = today;
+        pddSaveGuard(guard);
+        return true;
     }
     const now = new Date();
     const nowMin = now.getHours() * 60 + now.getMinutes();
@@ -390,9 +462,12 @@ async function pddRandomGate(st) {
     // 直接执行，避免抽了未来目标时间却没有后续唤醒而漏打。
     if (nowMin % PDD_RANDOM_SLOT > 2) {
         pddLog("非随机窗口唤醒（" + pddFmtMinutes(nowMin) + "），直接执行");
+        guard.attempts = (guard.attemptDate === today ? (guard.attempts || 0) : 0) + 1;
+        guard.attemptDate = today;
+        pddSaveGuard(guard);
         return true;
     }
-    if (st.randomDate !== today) {
+    if (guard.randomDate !== today) {
         const firstSlot = Math.max(PDD_RANDOM_START, Math.ceil(nowMin / PDD_RANDOM_SLOT) * PDD_RANDOM_SLOT);
         let target;
         if (firstSlot >= PDD_RANDOM_END) {
@@ -401,21 +476,21 @@ async function pddRandomGate(st) {
             const slots = Math.floor((PDD_RANDOM_END - firstSlot) / PDD_RANDOM_SLOT);
             target = firstSlot + Math.floor(Math.random() * slots) * PDD_RANDOM_SLOT;
         }
-        st.randomDate = today;
-        st.randomTarget = target;
-        pddSave(st);
+        guard.randomDate = today;
+        guard.randomTarget = target;
+        pddSaveGuard(guard);
         pddLog("今日随机打卡时间：" + pddFmtMinutes(target));
     }
-    if (nowMin < st.randomTarget) {
-        pddLog("未到随机打卡时间 " + pddFmtMinutes(st.randomTarget) + "，静默退出");
+    if (nowMin < guard.randomTarget) {
+        pddLog("未到随机打卡时间 " + pddFmtMinutes(guard.randomTarget) + "，静默退出");
         return false;
     }
-    st.attempts = (st.attemptDate === today ? (st.attempts || 0) : 0) + 1;
-    st.attemptDate = today;
-    pddSave(st);
+    guard.attempts = (guard.attemptDate === today ? (guard.attempts || 0) : 0) + 1;
+    guard.attemptDate = today;
+    pddSaveGuard(guard);
     const jitterSec = Math.floor(Math.random() * 51);
     if (jitterSec > 0) {
-        pddLog("随机等待 " + jitterSec + " 秒后打卡（今日第 " + st.attempts + " 次尝试）");
+        pddLog("随机等待 " + jitterSec + " 秒后打卡（今日第 " + guard.attempts + " 次尝试）");
         await pddSleep(jitterSec * 1000);
     }
     return true;
@@ -423,13 +498,14 @@ async function pddRandomGate(st) {
 
 async function pddCron() {
     const st = pddLoad();
-    if (!(await pddRandomGate(st))) return;
+    const guard = pddLoadGuard(st);
+    if (!(await pddRandomGate(st, guard))) return;
     if (!st.token && !st.uid) {
-        pddNotify("未获取到 CK", "请先打开拼多多 → 百亿补贴会员页（打卡页）一次，自动获取登录凭证");
+        pddNotifyOnce(guard, "ck", "未获取到 CK", "请先打开拼多多 → 百亿补贴会员页（打卡页）一次，自动获取登录凭证");
         return;
     }
     if (!st.token || !st.uid) {
-        pddNotify("CK 不完整", "缺少 " + (!st.token ? "PDDAccessToken" : "pdd_user_id") + "，请打开拼多多百亿补贴会员页一次");
+        pddNotifyOnce(guard, "ck", "CK 不完整", "缺少 " + (!st.token ? "PDDAccessToken" : "pdd_user_id") + "，请打开拼多多百亿补贴会员页一次");
         return;
     }
     pddLog("开始：uid=" + st.uid + "，token 长度=" + st.token.length);
@@ -438,19 +514,19 @@ async function pddCron() {
     try {
         indexRes = await pddPost(st, "/brand-burberry/bybt_point/index", { access_from: "home", isPostRisk: true });
     } catch (e) {
-        pddNotify("打卡失败", "网络请求失败：" + pddError(e));
+        pddNotifyFailure(guard, "打卡失败", "网络请求失败：" + pddError(e));
         return;
     }
     pddLog("index HTTP=" + indexRes.status + " body=" + String(indexRes.body || "").slice(0, 200));
 
     if (pddIsAuthFail(indexRes.json)) {
-        pddNotify("拼多多 CK 已失效", "请打开拼多多 App 或百亿补贴会员打卡页一次，自动捕获新的 CK");
+        pddNotifyOnce(guard, "ck", "拼多多 CK 已失效", "请打开拼多多 App 或百亿补贴会员打卡页一次，自动捕获新的 CK");
         return;
     }
     if (!indexRes.json || indexRes.json.success === false) {
         const msg = pddRespMsg(indexRes.json) || ("HTTP " + indexRes.status);
         const code = pddRespCode(indexRes.json);
-        pddNotify(pddIsRisk(indexRes.json) ? "打卡被风控" : "打卡失败", (code !== null ? "错误码：" + code + "\n" : "") + msg);
+        pddNotifyFailure(guard, pddIsRisk(indexRes.json) ? "打卡被风控" : "打卡失败", (code !== null ? "错误码：" + code + "\n" : "") + msg);
         return;
     }
 
@@ -458,32 +534,24 @@ async function pddCron() {
     pddLog("状态=" + before.state + "，btn=" + before.btn + "，今日status=" + before.status + "，积分=" + before.point + "，连续=" + before.days);
 
     if (before.state === "signed") {
-        pddNotify("今日已打卡", pddSummary(before) || "明日可继续打卡");
-        st.lastRunDate = pddToday();
-        st.lastResult = "signed";
-        pddSave(st);
+        pddMarkDone(st, guard, "signed");
+        pddNotifyOnce(guard, "done", "今日已打卡", pddSummary(before) || "明日可继续打卡");
         return;
     }
     if (before.state === "draw" && (PDD_SKIP_DRAW || PDD_DRY_RUN)) {
-        pddNotify("今日为打卡抽奖日", (PDD_DRY_RUN ? "演练模式：" : "") + "已跳过，不自动抽奖" + (pddSummary(before) ? "\n" + pddSummary(before) : ""));
-        st.lastRunDate = pddToday();
-        st.lastResult = "draw";
-        pddSave(st);
+        pddMarkDone(st, guard, "draw");
+        pddNotifyOnce(guard, "done", "今日为打卡抽奖日", (PDD_DRY_RUN ? "演练模式：" : "") + "已跳过，不自动抽奖" + (pddSummary(before) ? "\n" + pddSummary(before) : ""));
         return;
     }
     if (before.state !== "can" && before.state !== "draw") {
-        pddNotify("今日暂不可打卡", (before.hasSignModule ? "未找到可打卡状态" : "页面未返回打卡模块") + (pddSummary(before) ? "\n" + pddSummary(before) : ""));
-        st.lastRunDate = pddToday();
-        st.lastResult = "unknown";
-        pddSave(st);
+        pddMarkDone(st, guard, "unknown");
+        pddNotifyOnce(guard, "done", "今日暂不可打卡", (before.hasSignModule ? "未找到可打卡状态" : "页面未返回打卡模块") + (pddSummary(before) ? "\n" + pddSummary(before) : ""));
         return;
     }
 
     if (PDD_DRY_RUN) {
-        pddNotify("演练模式（未打卡）", "今日可打卡，DRY_RUN=1 未实际提交" + (pddSummary(before) ? "\n" + pddSummary(before) : ""));
-        st.lastRunDate = pddToday();
-        st.lastResult = "dry";
-        pddSave(st);
+        pddMarkDone(st, guard, "dry");
+        pddNotifyOnce(guard, "done", "演练模式（未打卡）", "今日可打卡，DRY_RUN=1 未实际提交" + (pddSummary(before) ? "\n" + pddSummary(before) : ""));
         return;
     }
 
@@ -492,23 +560,24 @@ async function pddCron() {
     try {
         signRes = await pddPost(st, "/brand-burberry/bybt_point/manual_sign", { is_draw: isDraw, isPostRisk: true });
     } catch (e) {
-        pddNotify("打卡失败", "签到请求失败：" + pddError(e));
+        pddNotifyFailure(guard, "打卡失败", "签到请求失败：" + pddError(e));
         return;
     }
     pddLog("manual_sign HTTP=" + signRes.status + " body=" + String(signRes.body || "").slice(0, 200));
 
     if (pddIsAuthFail(signRes.json)) {
-        pddNotify("拼多多 CK 已失效", "请打开拼多多 App 或百亿补贴会员打卡页一次，自动捕获新的 CK");
+        pddNotifyOnce(guard, "ck", "拼多多 CK 已失效", "请打开拼多多 App 或百亿补贴会员打卡页一次，自动捕获新的 CK");
         return;
     }
     if (!signRes.json || signRes.json.success === false) {
         const msg = pddRespMsg(signRes.json) || ("HTTP " + signRes.status);
         const code = pddRespCode(signRes.json);
         if (/已打卡|已签到|已签|重复/.test(msg)) {
-            pddNotify("今日已打卡", (pddSummary(before) ? pddSummary(before) + "\n" : "") + msg);
+            pddMarkDone(st, guard, "signed");
+            pddNotifyOnce(guard, "done", "今日已打卡", (pddSummary(before) ? pddSummary(before) + "\n" : "") + msg);
             return;
         }
-        pddNotify(pddIsRisk(signRes.json) ? "打卡被风控" : "打卡失败", (code !== null ? "错误码：" + code + "\n" : "") + msg);
+        pddNotifyFailure(guard, pddIsRisk(signRes.json) ? "打卡被风控" : "打卡失败", (code !== null ? "错误码：" + code + "\n" : "") + msg);
         return;
     }
 
@@ -532,11 +601,8 @@ async function pddCron() {
         lines.push("积分：" + after.point);
     }
     if (after.days !== null && after.days !== undefined) lines.push("连续打卡：" + after.days + " 天");
-    pddNotify(isDraw ? "拼多多抽奖成功" : "拼多多打卡成功", lines.join("\n") || "打卡完成");
-
-    st.lastRunDate = pddToday();
-    st.lastResult = "signed";
-    pddSave(st);
+    pddMarkDone(st, guard, "signed");
+    pddNotifyOnce(guard, "done", isDraw ? "拼多多抽奖成功" : "拼多多打卡成功", lines.join("\n") || "打卡完成");
 }
 
 function pddToday() {
@@ -558,7 +624,8 @@ if (pddIsRequest) {
 } else {
     pddCron().catch(e => {
         pddLog("cron 异常：" + pddError(e));
-        pddNotify("打卡异常", pddError(e));
+        try { pddNotifyOnce(pddLoadGuard(pddLoad()), "fail", "打卡异常", pddError(e)); }
+        catch (e2) { pddNotify("打卡异常", pddError(e)); }
     }).then(() => {
         if (typeof $done === "function") $done({});
     });
