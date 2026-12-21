@@ -6,8 +6,8 @@
 
 | 文件 | 上游 | 审过版本 | 上游原文 SHA-256 | 镜像版 SHA-256 |
 |---|---|---|---|---|
-| SGCC.js | https://raw.githubusercontent.com/githubdulong/Script/master/Scriptable/SGCC.js （作者脑瓜 @anker1209） | v2.4.0，2026-10-16 | de2173388e3ba2693c5cb11d40f06f2eca7574953b5897650c5c0af1ea81ad84 | 83133652baff4ec701aea27af7b13a71257c491aa3abe4d3f17b8adc66623d1f |
-| DmYY.js | https://raw.githubusercontent.com/githubdulong/Script/master/Scriptable/DmYY.js （作者 2Ya / dompling，SGCC 的 UI 框架依赖） | 2026-12-21 拉取版，2241 行 | d8d64566836c1904ec98237bd57c9d6215a5bc6948ec7c4f990ea2af152ae34f | 04eb3674fb135a89887b322d5916eeeaaa8eb318138e8ab63a3137f3d0f5e98c |
+| SGCC.js | https://raw.githubusercontent.com/githubdulong/Script/master/Scriptable/SGCC.js （作者脑瓜 @anker1209） | v2.4.0，2026-10-16 | de2173388e3ba2693c5cb11d40f06f2eca7574953b5897650c5c0af1ea81ad84 | c4a577f17949522959aed0982410ff565d7ccef498904518386f187dd905e32a |
+| DmYY.js | https://raw.githubusercontent.com/githubdulong/Script/master/Scriptable/DmYY.js （作者 2Ya / dompling，SGCC 的 UI 框架依赖） | 2026-12-21 拉取版，2241 行 | d8d64566836c1904ec98237bd57c9d6215a5bc6948ec7c4f990ea2af152ae34f | 6f5d83fa7b0bbfa1aa86d766da0d577ec52065104d7669b0643584d5d0dd11c3 |
 
 审查日期：2026-12-21。协议部分移植自 stevenjoezhang/hass-state-grid（MIT），脚本头有署名，保留。
 
@@ -22,12 +22,14 @@
 ## 本地改动（有意差异，上游审查时不要误报，同步时保留）
 
 SGCC.js：
+0. 文件最开头加 Scriptable 元数据头三行（icon-color: orange; icon-glyph: bolt;）。2026-12-21 真机踩坑：没这个头脚本不出现在列表里；仓版带头后，脚本自带更新覆盖自己也不会丢头。
 1. 文件头加自家镜像版说明行（版本号仍为 2.4.0，更新比对靠它）。
 2. 更新检查与更新下载地址改指本仓 `scriptable/SGCC.js`（2 处）。
 3. 设置页 68 个远程 PNG 图标 URL 删除，DmYY 自动落 SF Symbol 占位图标。
 4. 阶梯默认改湖北年阶梯：二档门槛 step_2 默认 2520 → 2160，设置页占位与说明同步（一档 ≤2160 度 0.558 元/度，二档 2161–4800 度 0.608 元，三档 >4800 度 0.858 元；脚本只用门槛算阶梯进度，电费金额取国网接口返回值，不本地按单价算）。阶梯计算方式默认「年」。
 
 DmYY.js：
+0. 元数据头去重：上游文件头有两份相同的三行头（teal/cogs），镜像版只留一份。
 1. 预览尺寸图标 3 个远程 URL 删除（落 SF Symbol 占位）。
 2. 设置页默认头像外链改本地内嵌 SVG。
 3. 设置页阿里 iconfont 远程 CSS 删除（设置页箭头等小图标不显示，功能不受影响）。
@@ -36,7 +38,7 @@ DmYY.js：
 
 ## 安装
 
-用同目录 `install.js`：在 Scriptable 新建脚本粘贴运行一次，自动从本仓下载 SGCC.js + DmYY.js 写入脚本目录。之后运行 SGCC 填网上国网手机号和密码（首次可能短信验证），桌面添加 Scriptable 中号小组件并选 SGCC。
+用同目录 `install.js`（v3）：在 Scriptable 新建脚本粘贴运行一次，自动从本仓下载 SGCC.js + DmYY.js、规范化元数据头后同时写入本地与 iCloud 两个脚本目录，写入后验证文件带头，失败弹窗明说不误报。粘贴时覆盖新建脚本自带三行头没关系，安装器本身不需在列表显示。装完把 Scriptable 从后台划掉重开，列表应出现 SGCC（橙色闪电）与 DmYY；运行 SGCC 进「账户设置」填网上国网手机号和密码（首次可能短信验证），桌面添加 Scriptable 中号小组件并选 SGCC，多户在小组件 Parameter 填户号下标（0 起）。
 
 ## 残余风险
 
